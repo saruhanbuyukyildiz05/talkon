@@ -6,11 +6,12 @@ export async function GET(req: NextRequest) {
     const searchParams = req.nextUrl.searchParams;
     const room = searchParams.get("room");
     const username = searchParams.get("username");
+    const participantId = searchParams.get("participantId");
     const canPublish = searchParams.get("canPublish") === "true";
 
-    if (!room || !username) {
+    if (!room || !username || !participantId) {
       return NextResponse.json(
-        { error: "Query parameters 'room' and 'username' are required" },
+        { error: "Query parameters 'room', 'username', and 'participantId' are required" },
         { status: 400 }
       );
     }
@@ -31,7 +32,8 @@ export async function GET(req: NextRequest) {
     }
 
     const at = new AccessToken(apiKey, apiSecret, {
-      identity: username,
+      identity: `${username}:${participantId}`,
+      name: username,
       ttl: "2h",
     });
 

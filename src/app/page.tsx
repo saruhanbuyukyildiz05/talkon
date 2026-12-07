@@ -25,7 +25,10 @@ import { InvitationBanner } from "@/components/InvitationBanner";
 import { IdentitySwitcher } from "@/components/IdentitySwitcher";
 import { DiscoveryFeed } from "@/components/DiscoveryFeed";
 import { CreateRoomModal } from "@/components/CreateRoomModal";
-import { LiveKitAudioSession } from "@/components/LiveKitAudioSession";
+import {
+  LiveKitAudioSession,
+  type LiveKitParticipantInfo,
+} from "@/components/LiveKitAudioSession";
 
 // Predefined A/B test identities (as defined in TalkOn Master Spec M0)
 const initialIdentities: TalkOnUser[] = [
@@ -148,6 +151,10 @@ const initialComments: TalkOnComment[] = [
 
 export default function TalkOnApp() {
   const [identities, setIdentities] = useState<TalkOnUser[]>(initialIdentities);
+  const [liveKitRoster, setLiveKitRoster] = useState<{
+    roomId: string;
+    participants: LiveKitParticipantInfo[];
+  } | null>(null);
   const [currentUserId, setCurrentUserId] = useState<string>("user-mod-1");
   const [rooms, setRooms] = useState<TalkOnRoom[]>(initialRooms);
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
@@ -156,6 +163,45 @@ export default function TalkOnApp() {
   const [showMicCheck, setShowMicCheck] = useState<boolean>(false);
   const [showGuideModal, setShowGuideModal] = useState<boolean>(false);
   const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
+
+  const handleLiveKitParticipantsChange = React.useCallback(
+    (roomId: string, participants: LiveKitParticipantInfo[] | null) => {
+      setLiveKitRoster((current) => {
+        if (!participants) return current === null ? current : null;
+        if (
+          current?.roomId === roomId &&
+          current.participants.length === participants.length &&
+          current.participants.every((existing, index) => {
+            const next = participants[index];
+            return (
+              existing.identity === next.identity &&
+              existing.displayName === next.displayName &&
+              existing.hasMicrophone === next.hasMicrophone &&
+              existing.isMuted === next.isMuted &&
+              existing.isSpeaking === next.isSpeaking
+            );
+          })
+        ) {
+          return current;
+        }
+        return { roomId, participants };
+      });
+    },
+    []
+  );
+
+  const handleActiveSpeakersChange = React.useCallback((speakingHandles: string[]) => {
+    setIdentities((previous) => {
+      let changed = false;
+      const next = previous.map((identity) => {
+        const isSpeaking = speakingHandles.includes(identity.handle);
+        if (identity.isSpeaking === isSpeaking) return identity;
+        changed = true;
+        return { ...identity, isSpeaking };
+      });
+      return changed ? next : previous;
+    });
+  }, []);
 
   // Active current user
   const currentUser = identities.find((u) => u.id === currentUserId) || identities[0];
@@ -166,9 +212,32 @@ export default function TalkOnApp() {
   // Filter comments for active room
   const activeRoomComments = comments.filter((c) => c.roomId === activeRoomId);
 
-  // Stage speakers & Audience listeners
-  const speakers = identities.filter((u) => u.speakerState === "live_speaker");
-  const listeners = identities.filter((u) => u.speakerState !== "live_speaker");
+  // Use the actual LiveKit room roster whenever the live room is configured.
+  // Seeded identities remain the simulation fallback.
+  const connectedRoomParticipants =
+    liveKitRoster?.roomId === activeRoomId ? liveKitRoster.participants : null;
+  const roomIdentities: TalkOnUser[] = connectedRoomParticipants
+    ? connectedRoomParticipants.map((participant): TalkOnUser => {
+        const knownIdentity = identities.find(
+          (identity) => identity.handle === participant.displayName
+        );
+        const isRoomModerator = participant.displayName === activeRoom?.moderatorHandle;
+        const isOnStage = isRoomModerator || participant.hasMicrophone;
+
+        return {
+          id: knownIdentity?.id ?? participant.identity,
+          handle: participant.displayName,
+          avatarSeed: knownIdentity?.avatarSeed ?? participant.displayName,
+          role: isRoomModerator ? "moderator" : participant.hasMicrophone ? "speaker" : "listener",
+          isAnonymous: knownIdentity?.isAnonymous ?? true,
+          speakerState: isOnStage ? "live_speaker" : "idle",
+          isMuted: !participant.hasMicrophone || participant.isMuted,
+          isSpeaking: participant.isSpeaking,
+        };
+      })
+    : identities;
+  const speakers = roomIdentities.filter((u) => u.speakerState === "live_speaker");
+  const listeners = roomIdentities.filter((u) => u.speakerState !== "live_speaker");
 
   // Check if current user has a pending invitation
   const activeInvitation = invitations.find(
@@ -390,6 +459,7 @@ export default function TalkOnApp() {
   // Leave room and return to Discovery Feed
   const handleLeaveRoom = () => {
     setActiveRoomId(null);
+    setLiveKitRoster(null);
   };
 
   return (
@@ -461,14 +531,8 @@ export default function TalkOnApp() {
               username={currentUser.handle}
               isOnStage={isOnStage}
               isMuted={currentUser.isMuted}
-              onActiveSpeakersChange={(speakingHandles) => {
-                setIdentities((prev) =>
-                  prev.map((u) => ({
-                    ...u,
-                    isSpeaking: speakingHandles.includes(u.handle),
-                  }))
-                );
-              }}
+              onParticipantsChange={handleLiveKitParticipantsChange}
+              onActiveSpeakersChange={handleActiveSpeakersChange}
             />
 
             <RoomStage

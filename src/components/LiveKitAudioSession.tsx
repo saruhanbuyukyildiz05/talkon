@@ -8,7 +8,16 @@ import {
   useSpeakingParticipants,
   useParticipants,
 } from "@livekit/components-react";
+import { Track } from "livekit-client";
 import { Mic, Volume2, Wifi } from "lucide-react";
+
+export interface LiveKitParticipantInfo {
+  identity: string;
+  displayName: string;
+  hasMicrophone: boolean;
+  isMuted: boolean;
+  isSpeaking: boolean;
+}
 
 interface LiveKitAudioSessionProps {
   roomId: string;
@@ -16,6 +25,10 @@ interface LiveKitAudioSessionProps {
   isOnStage: boolean;
   isMuted: boolean;
   onActiveSpeakersChange?: (speakingUsernames: string[]) => void;
+  onParticipantsChange?: (
+    roomId: string,
+    participants: LiveKitParticipantInfo[] | null
+  ) => void;
 }
 
 // Internal component inside LiveKitRoom to manage tracks and speaking states
@@ -23,13 +36,21 @@ function AudioTrackController({
   isOnStage,
   isMuted,
   onActiveSpeakersChange,
+  onParticipantsChange,
+  roomId,
 }: {
   isOnStage: boolean;
   isMuted: boolean;
+  roomId: string;
   onActiveSpeakersChange?: (speakingUsernames: string[]) => void;
+  onParticipantsChange?: (
+    roomId: string,
+    participants: LiveKitParticipantInfo[] | null
+  ) => void;
 }) {
   const { localParticipant } = useLocalParticipant();
   const speakingParticipants = useSpeakingParticipants();
+  const participants = useParticipants();
 
   // Control local microphone track based on isOnStage & isMuted
   useEffect(() => {
@@ -45,9 +66,28 @@ function AudioTrackController({
   // Report active speakers up to the parent stage
   useEffect(() => {
     if (!onActiveSpeakersChange) return;
-    const speakerIds = speakingParticipants.map((p) => p.identity);
+    const speakerIds = speakingParticipants.map((p) => p.name || p.identity);
     onActiveSpeakersChange(speakerIds);
   }, [speakingParticipants, onActiveSpeakersChange]);
+
+  useEffect(() => {
+    if (!onParticipantsChange) return;
+    onParticipantsChange(
+      roomId,
+      participants.map((participant) => {
+        const microphone = participant.getTrackPublication(Track.Source.Microphone);
+        return {
+          identity: participant.identity,
+          displayName: participant.name || participant.identity,
+          hasMicrophone: Boolean(microphone),
+          isMuted: microphone?.isMuted ?? true,
+          isSpeaking: speakingParticipants.some(
+            (speakingParticipant) => speakingParticipant.identity === participant.identity
+          ),
+        };
+      })
+    );
+  }, [onParticipantsChange, participants, roomId, speakingParticipants]);
 
   return <RoomAudioRenderer />;
 }
@@ -58,20 +98,29 @@ export const LiveKitAudioSession: React.FC<LiveKitAudioSessionProps> = ({
   isOnStage,
   isMuted,
   onActiveSpeakersChange,
+  onParticipantsChange,
 }) => {
   const [token, setToken] = useState<string | null>(null);
   const [livekitUrl, setLivekitUrl] = useState<string | null>(null);
   const [isConfigured, setIsConfigured] = useState<boolean | null>(null);
+  const [participantId, setParticipantId] = useState<string | null>(null);
 
   useEffect(() => {
+    setParticipantId(crypto.randomUUID());
+  }, []);
+
+  useEffect(() => {
+    if (!participantId) return;
+    const currentParticipantId = participantId;
     let isCancelled = false;
 
     async function fetchToken() {
+      onParticipantsChange?.(roomId, null);
       try {
         const res = await fetch(
           `/api/livekit-token?room=${encodeURIComponent(roomId)}&username=${encodeURIComponent(
             username
-          )}&canPublish=${isOnStage}`
+          )}&participantId=${encodeURIComponent(currentParticipantId)}&canPublish=${isOnStage}`
         );
         const data = await res.json();
 
@@ -97,7 +146,7 @@ export const LiveKitAudioSession: React.FC<LiveKitAudioSessionProps> = ({
     return () => {
       isCancelled = true;
     };
-  }, [roomId, username, isOnStage]);
+  }, [roomId, username, participantId, isOnStage, onParticipantsChange]);
 
   if (isConfigured === null) {
     return null;
@@ -140,9 +189,11 @@ export const LiveKitAudioSession: React.FC<LiveKitAudioSessionProps> = ({
       </div>
 
       <AudioTrackController
+        roomId={roomId}
         isOnStage={isOnStage}
         isMuted={isMuted}
         onActiveSpeakersChange={onActiveSpeakersChange}
+        onParticipantsChange={onParticipantsChange}
       />
     </LiveKitRoom>
   );
