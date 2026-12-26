@@ -221,6 +221,7 @@ export default function TalkOnApp() {
               existing.identity === next.identity &&
               existing.displayName === next.displayName &&
               existing.hasMicrophone === next.hasMicrophone &&
+              existing.isOnStage === next.isOnStage &&
               existing.isMuted === next.isMuted &&
               existing.isSpeaking === next.isSpeaking
             );
@@ -266,13 +267,13 @@ export default function TalkOnApp() {
           (identity) => identity.handle === participant.displayName
         );
         const isRoomModerator = participant.displayName === activeRoom?.moderatorHandle;
-        const isOnStage = isRoomModerator || participant.hasMicrophone;
+        const isOnStage = isRoomModerator || participant.isOnStage;
 
         return {
           id: knownIdentity?.id ?? participant.identity,
           handle: participant.displayName,
           avatarSeed: knownIdentity?.avatarSeed ?? participant.displayName,
-          role: isRoomModerator ? "moderator" : participant.hasMicrophone ? "speaker" : "listener",
+          role: isRoomModerator ? "moderator" : isOnStage ? "speaker" : "listener",
           isAnonymous: knownIdentity?.isAnonymous ?? true,
           speakerState: isOnStage ? "live_speaker" : "idle",
           isMuted: !participant.hasMicrophone || participant.isMuted,

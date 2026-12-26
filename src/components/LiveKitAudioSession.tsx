@@ -7,14 +7,16 @@ import {
   useLocalParticipant,
   useSpeakingParticipants,
   useParticipants,
+  useRoomContext,
 } from "@livekit/components-react";
-import { Track } from "livekit-client";
+import { RoomEvent, Track, type RemoteParticipant } from "livekit-client";
 import { Mic, Volume2, Wifi } from "lucide-react";
 
 export interface LiveKitParticipantInfo {
   identity: string;
   displayName: string;
   hasMicrophone: boolean;
+  isOnStage: boolean;
   isMuted: boolean;
   isSpeaking: boolean;
 }
@@ -51,6 +53,39 @@ function AudioTrackController({
   const { localParticipant } = useLocalParticipant();
   const speakingParticipants = useSpeakingParticipants();
   const participants = useParticipants();
+  const room = useRoomContext();
+  const [stageStates, setStageStates] = useState<Record<string, boolean>>({});
+
+  // Publish stage state separately from microphone tracks. Send it again to new arrivals.
+  useEffect(() => {
+    if (!localParticipant) return;
+    const publish = () => {
+      const data = new TextEncoder().encode(isOnStage ? "speaker" : "listener");
+      localParticipant.publishData(data, { reliable: true, topic: "talkon-stage" }).catch(console.error);
+    };
+    const receive = (data: Uint8Array, participant?: RemoteParticipant, _kind?: unknown, topic?: string) => {
+      if (topic !== "talkon-stage" || !participant) return;
+      const value = new TextDecoder().decode(data);
+      if (value !== "speaker" && value !== "listener") return;
+      setStageStates((prev) => ({ ...prev, [participant.identity]: value === "speaker" }));
+    };
+    const disconnect = (participant: RemoteParticipant) => {
+      setStageStates((prev) => {
+        const next = { ...prev };
+        delete next[participant.identity];
+        return next;
+      });
+    };
+    room.on(RoomEvent.DataReceived, receive);
+    room.on(RoomEvent.ParticipantConnected, publish);
+    room.on(RoomEvent.ParticipantDisconnected, disconnect);
+    publish();
+    return () => {
+      room.off(RoomEvent.DataReceived, receive);
+      room.off(RoomEvent.ParticipantConnected, publish);
+      room.off(RoomEvent.ParticipantDisconnected, disconnect);
+    };
+  }, [localParticipant, isOnStage, room]);
 
   // Control local microphone track based on isOnStage & isMuted
   useEffect(() => {
@@ -80,6 +115,8 @@ function AudioTrackController({
           identity: participant.identity,
           displayName: participant.name || participant.identity,
           hasMicrophone: Boolean(microphone),
+          isOnStage: participant.identity === localParticipant.identity
+            ? isOnStage : stageStates[participant.identity] === true,
           isMuted: microphone?.isMuted ?? true,
           isSpeaking: speakingParticipants.some(
             (speakingParticipant) => speakingParticipant.identity === participant.identity
@@ -87,7 +124,7 @@ function AudioTrackController({
         };
       })
     );
-  }, [onParticipantsChange, participants, roomId, speakingParticipants]);
+  }, [onParticipantsChange, participants, roomId, speakingParticipants, localParticipant, isOnStage, stageStates]);
 
   return <RoomAudioRenderer />;
 }
