@@ -1,6 +1,16 @@
 import { supabase, isSupabaseConfigured } from "./supabase";
 import { TalkOnComment, TalkOnInvitation, TalkOnRoom } from "@/types/talkon";
 
+export async function ensureProfile(id: string, handle: string, avatarSeed: string): Promise<boolean> {
+  if (!isSupabaseConfigured || !supabase) return false;
+  const { error } = await supabase.from("profiles").upsert(
+    { id, handle, avatar_seed: avatarSeed },
+    { onConflict: "id", ignoreDuplicates: true }
+  );
+  if (error) console.error("Failed to save profile:", error);
+  return !error;
+}
+
 export async function fetchRoomsFromDb(): Promise<TalkOnRoom[]> {
   if (!isSupabaseConfigured || !supabase) return [];
 
@@ -70,11 +80,13 @@ export async function persistRoom(room: TalkOnRoom): Promise<string | null> {
       .from("rooms")
       .insert([
         {
+          id: room.id,
           title: room.title,
           topic: room.topic,
           country: room.country,
           language: room.language,
           moderator_handle: room.moderatorHandle,
+          moderator_id: room.moderatorId,
           max_speakers: room.maxSpeakers,
           is_live: room.isLive,
         },
@@ -101,7 +113,9 @@ export async function persistComment(comment: TalkOnComment): Promise<string | n
       .from("comments")
       .insert([
         {
+          id: comment.id,
           room_id: comment.roomId,
+          user_id: comment.userId,
           user_handle: comment.userHandle,
           avatar_seed: comment.avatarSeed,
           text: comment.text,
@@ -130,6 +144,7 @@ export async function persistInvitation(inv: TalkOnInvitation): Promise<void> {
       {
         room_id: inv.roomId,
         user_id: inv.userId,
+        from_moderator_id: inv.fromModeratorId,
         status: inv.status,
       },
     ]);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { supabase, isSupabaseConfigured } from "./supabase";
 import { TalkOnComment, TalkOnInvitation, TalkOnRoom } from "@/types/talkon";
 
@@ -14,6 +14,11 @@ export function useTalkOnRealtime(
   roomId: string | null,
   callbacks: RealtimeCallbacks
 ) {
+  const callbacksRef = useRef(callbacks);
+  useEffect(() => {
+    callbacksRef.current = callbacks;
+  }, [callbacks]);
+
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
 
@@ -37,19 +42,20 @@ export function useTalkOnRealtime(
             country: string;
             language: string;
             moderator_handle: string;
+            moderator_id: string | null;
             max_speakers: number;
             is_live: boolean;
             created_at: string;
           };
 
-          if (row && callbacks.onNewRoom) {
-            callbacks.onNewRoom({
+          if (row && callbacksRef.current.onNewRoom) {
+            callbacksRef.current.onNewRoom({
               id: row.id,
               title: row.title,
               topic: row.topic,
               country: row.country,
               language: row.language,
-              moderatorId: "mod-realtime",
+              moderatorId: row.moderator_id || "mod-realtime",
               moderatorHandle: row.moderator_handle,
               maxSpeakers: row.max_speakers || 4,
               activeSpeakersCount: 1,
@@ -103,8 +109,8 @@ export function useTalkOnRealtime(
             createdAt: new Date(row.created_at).getTime(),
           };
 
-          if (callbacks.onNewComment) {
-            callbacks.onNewComment(newComment);
+          if (callbacksRef.current.onNewComment) {
+            callbacksRef.current.onNewComment(newComment);
           }
         }
       )
@@ -131,8 +137,8 @@ export function useTalkOnRealtime(
             created_at: string;
           };
 
-          if (row && callbacks.onNewInvitation) {
-            callbacks.onNewInvitation({
+          if (row && callbacksRef.current.onNewInvitation) {
+            callbacksRef.current.onNewInvitation({
               id: row.id,
               roomId: row.room_id,
               userId: row.user_id,
@@ -150,5 +156,5 @@ export function useTalkOnRealtime(
       client.removeChannel(commentsChannel);
       client.removeChannel(invitationsChannel);
     };
-  }, [roomId, callbacks]);
+  }, [roomId]);
 }

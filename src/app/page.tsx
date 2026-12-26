@@ -13,10 +13,12 @@ import {
   persistRoom, 
   persistComment, 
   persistInvitation, 
+  ensureProfile,
   fetchRoomsFromDb, 
   fetchCommentsFromDb 
 } from "@/lib/talkonService";
 import { useTalkOnRealtime } from "@/lib/useTalkOnRealtime";
+import { isSupabaseConfigured } from "@/lib/supabase";
 import { RoomStage } from "@/components/RoomStage";
 import { CommentStream } from "@/components/CommentStream";
 import { ControlsBar } from "@/components/ControlsBar";
@@ -33,7 +35,7 @@ import {
 // Predefined A/B test identities (as defined in TalkOn Master Spec M0)
 const initialIdentities: TalkOnUser[] = [
   {
-    id: "user-mod-1",
+    id: "00000000-0000-4000-8000-000000000001",
     handle: "Saru #01",
     avatarSeed: "SaruMod",
     role: "moderator",
@@ -43,7 +45,7 @@ const initialIdentities: TalkOnUser[] = [
     isSpeaking: true,
   },
   {
-    id: "user-listener-2",
+    id: "00000000-0000-4000-8000-000000000002",
     handle: "GeceBaykuşu #14",
     avatarSeed: "GeceBaykusu",
     role: "listener",
@@ -53,7 +55,7 @@ const initialIdentities: TalkOnUser[] = [
     isSpeaking: false,
   },
   {
-    id: "user-listener-3",
+    id: "00000000-0000-4000-8000-000000000003",
     handle: "MeraklıPusula #88",
     avatarSeed: "MerakliPusula",
     role: "listener",
@@ -72,7 +74,7 @@ const initialRooms: TalkOnRoom[] = [
     topic: "Gündem",
     country: "Türkiye",
     language: "Türkçe",
-    moderatorId: "user-mod-1",
+    moderatorId: "00000000-0000-4000-8000-000000000001",
     moderatorHandle: "Saru #01",
     maxSpeakers: 5,
     activeSpeakersCount: 1,
@@ -128,7 +130,7 @@ const initialComments: TalkOnComment[] = [
   {
     id: "c-1",
     roomId: "room-tr-gundem",
-    userId: "user-listener-2",
+    userId: "00000000-0000-4000-8000-000000000002",
     userHandle: "GeceBaykuşu #14",
     avatarSeed: "GeceBaykusu",
     text: "Yapay zeka araçlarının hızlı yayılmasıyla birlikte geliştirme süreleri inanılmaz kısaldı bence.",
@@ -139,7 +141,7 @@ const initialComments: TalkOnComment[] = [
   {
     id: "c-2",
     roomId: "room-tr-gundem",
-    userId: "user-listener-3",
+    userId: "00000000-0000-4000-8000-000000000003",
     userHandle: "MeraklıPusula #88",
     avatarSeed: "MerakliPusula",
     text: "Anonim kalabilmek insanların çok daha dürüst fikir belirtmesini sağlıyor.",
@@ -155,14 +157,15 @@ export default function TalkOnApp() {
     roomId: string;
     participants: LiveKitParticipantInfo[];
   } | null>(null);
-  const [currentUserId, setCurrentUserId] = useState<string>("user-mod-1");
-  const [rooms, setRooms] = useState<TalkOnRoom[]>(initialRooms);
+  const [currentUserId, setCurrentUserId] = useState<string>("00000000-0000-4000-8000-000000000001");
+  const [rooms, setRooms] = useState<TalkOnRoom[]>(isSupabaseConfigured ? [] : initialRooms);
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
-  const [comments, setComments] = useState<TalkOnComment[]>(initialComments);
+  const [comments, setComments] = useState<TalkOnComment[]>(isSupabaseConfigured ? [] : initialComments);
   const [invitations, setInvitations] = useState<TalkOnInvitation[]>([]);
   const [showMicCheck, setShowMicCheck] = useState<boolean>(false);
   const [showGuideModal, setShowGuideModal] = useState<boolean>(false);
   const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   const handleLiveKitParticipantsChange = React.useCallback(
     (roomId: string, participants: LiveKitParticipantInfo[] | null) => {
@@ -248,9 +251,10 @@ export default function TalkOnApp() {
   React.useEffect(() => {
     async function loadInitialRooms() {
       const dbRooms = await fetchRoomsFromDb();
-      if (dbRooms && dbRooms.length > 0) {
-        setRooms(dbRooms);
-      }
+      if (dbRooms.length > 0) setRooms((prev) => {
+        const ids = new Set(dbRooms.map((room) => room.id));
+        return [...prev.filter((room) => !ids.has(room.id)), ...dbRooms];
+      });
     }
     loadInitialRooms();
   }, []);
@@ -307,7 +311,7 @@ export default function TalkOnApp() {
 
   // Create a new room
   const handleCreateRoom = async (roomData: Omit<TalkOnRoom, "id" | "moderatorId" | "moderatorHandle" | "activeSpeakersCount" | "listenersCount" | "isLive" | "createdAt">) => {
-    const tempId = `room-${Date.now()}`;
+    const tempId = isSupabaseConfigured ? crypto.randomUUID() : `room-${Date.now()}`;
     const newRoom: TalkOnRoom = {
       ...roomData,
       id: tempId,
@@ -319,7 +323,16 @@ export default function TalkOnApp() {
       createdAt: Date.now(),
     };
 
-    setRooms((prev) => [newRoom, ...prev]);
+    if (isSupabaseConfigured) {
+      const profileSaved = await ensureProfile(currentUser.id, currentUser.handle, currentUser.avatarSeed);
+      const roomSaved = profileSaved && await persistRoom(newRoom);
+      if (!roomSaved) {
+        setSyncError("Oda kaydedilemedi. Lütfen tekrar deneyin.");
+        return;
+      }
+    }
+    setSyncError(null);
+    setRooms((prev) => prev.some((room) => room.id === tempId) ? prev : [newRoom, ...prev]);
     setActiveRoomId(tempId);
     setShowCreateModal(false);
 
@@ -332,22 +345,14 @@ export default function TalkOnApp() {
       )
     );
 
-    // Persist to Supabase and update ID if returned
-    const persistedId = await persistRoom(newRoom);
-    if (persistedId) {
-      setRooms((prev) =>
-        prev.map((r) => (r.id === tempId ? { ...r, id: persistedId } : r))
-      );
-      setActiveRoomId(persistedId);
-    }
   };
 
   // Add a new comment (Strictly max 15 words)
-  const handleSendComment = (text: string) => {
+  const handleSendComment = async (text: string) => {
     if (!activeRoomId || countWords(text) > 15 || !text.trim()) return;
 
     const newComment: TalkOnComment = {
-      id: `c-${Date.now()}`,
+      id: isSupabaseConfigured ? crypto.randomUUID() : `c-${Date.now()}`,
       roomId: activeRoomId,
       userId: currentUser.id,
       userHandle: currentUser.handle,
@@ -358,8 +363,15 @@ export default function TalkOnApp() {
       createdAt: Date.now(),
     };
 
-    persistComment(newComment);
-    setComments((prev) => [newComment, ...prev]);
+    if (isSupabaseConfigured) {
+      const profileSaved = await ensureProfile(currentUser.id, currentUser.handle, currentUser.avatarSeed);
+      if (!profileSaved || !await persistComment(newComment)) {
+        setSyncError("Yorum gönderilemedi. Lütfen tekrar deneyin.");
+        return;
+      }
+    }
+    setSyncError(null);
+    setComments((prev) => prev.some((c) => c.id === newComment.id) ? prev : [newComment, ...prev]);
   };
 
   // Toggle comment like (+1 / -1)
@@ -464,6 +476,11 @@ export default function TalkOnApp() {
 
   return (
     <main className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col font-sans selection:bg-purple-500 selection:text-white">
+      {syncError && (
+        <div role="alert" className="px-4 py-2 bg-rose-950 text-rose-200 text-sm">
+          {syncError} <button className="underline" onClick={() => setSyncError(null)}>Kapat</button>
+        </div>
+      )}
       {/* Top Navbar */}
       <header className="sticky top-0 z-30 bg-neutral-950/80 backdrop-blur-lg border-b border-neutral-800/80 px-4 py-3 flex items-center justify-between">
         <div className="flex items-center gap-3">
