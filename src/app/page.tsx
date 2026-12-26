@@ -186,6 +186,12 @@ export default function TalkOnApp() {
     const readRoomFromUrl = () => {
       setActiveRoomId(new URL(window.location.href).searchParams.get("room"));
     };
+    const savedIdentity = window.sessionStorage.getItem("talkon-test-identity");
+    if (savedIdentity && initialIdentities.some((identity) => identity.id === savedIdentity)) {
+      setCurrentUserId(savedIdentity);
+    } else if (new URL(window.location.href).searchParams.has("room")) {
+      setCurrentUserId(initialIdentities[1].id);
+    }
     readRoomFromUrl();
     window.addEventListener("popstate", readRoomFromUrl);
     return () => window.removeEventListener("popstate", readRoomFromUrl);
@@ -193,6 +199,9 @@ export default function TalkOnApp() {
 
   const selectRoom = React.useCallback((roomId: string | null) => {
     const url = new URL(window.location.href);
+    if (roomId && !window.sessionStorage.getItem("talkon-test-identity")) {
+      window.sessionStorage.setItem("talkon-test-identity", initialIdentities[0].id);
+    }
     if (roomId) url.searchParams.set("room", roomId);
     else url.searchParams.delete("room");
     if (url.href !== window.location.href) window.history.pushState(null, "", url);
@@ -339,6 +348,7 @@ export default function TalkOnApp() {
   // Switch identity (A/B testing)
   const handleSwitchIdentity = (newUser: TalkOnUser) => {
     setCurrentUserId(newUser.id);
+    window.sessionStorage.setItem("talkon-test-identity", newUser.id);
   };
 
   // Create a new room
