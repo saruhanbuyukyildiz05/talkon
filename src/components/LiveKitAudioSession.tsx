@@ -77,11 +77,13 @@ function AudioTrackController({
       });
     };
     room.on(RoomEvent.DataReceived, receive);
+    room.on(RoomEvent.Connected, publish);
     room.on(RoomEvent.ParticipantConnected, publish);
     room.on(RoomEvent.ParticipantDisconnected, disconnect);
     publish();
     return () => {
       room.off(RoomEvent.DataReceived, receive);
+      room.off(RoomEvent.Connected, publish);
       room.off(RoomEvent.ParticipantConnected, publish);
       room.off(RoomEvent.ParticipantDisconnected, disconnect);
     };
