@@ -19,6 +19,7 @@ import {
   fetchCommentsFromDb 
 } from "@/lib/talkonService";
 import { useTalkOnRealtime } from "@/lib/useTalkOnRealtime";
+import { useRoomStagePresence } from "@/lib/useRoomStagePresence";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { RoomStage } from "@/components/RoomStage";
 import { CommentStream } from "@/components/CommentStream";
@@ -253,6 +254,7 @@ export default function TalkOnApp() {
   const activeRoom = rooms.find((r) => r.id === activeRoomId) || null;
   const isModerator = activeRoom ? activeRoom.moderatorId === currentUser.id : false;
   const isOnStage = currentUser.speakerState === "live_speaker";
+  const roomStagePresence = useRoomStagePresence(activeRoomId, currentUser.handle, isOnStage);
 
   // Filter comments for active room
   const activeRoomComments = comments.filter((c) => c.roomId === activeRoomId);
@@ -267,7 +269,7 @@ export default function TalkOnApp() {
           (identity) => identity.handle === participant.displayName
         );
         const isRoomModerator = participant.displayName === activeRoom?.moderatorHandle;
-        const isOnStage = isRoomModerator || participant.isOnStage;
+        const isOnStage = isRoomModerator || (roomStagePresence[participant.displayName] ?? participant.isOnStage);
 
         return {
           id: knownIdentity?.id ?? participant.identity,
