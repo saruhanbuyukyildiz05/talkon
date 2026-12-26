@@ -5,6 +5,7 @@ import {
   Radio, 
   Sparkles, 
   ArrowLeft,
+  Share2,
   ShieldCheck
 } from "lucide-react";
 import { TalkOnRoom, TalkOnUser, TalkOnComment, TalkOnInvitation } from "@/types/talkon";
@@ -166,6 +167,37 @@ export default function TalkOnApp() {
   const [showGuideModal, setShowGuideModal] = useState<boolean>(false);
   const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [shareMessage, setShareMessage] = useState<string | null>(null);
+
+  const shareRoom = async () => {
+    const url = new URL(window.location.href);
+    if (!activeRoomId) return;
+    url.searchParams.set("room", activeRoomId);
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      setShareMessage("Oda bağlantısı kopyalandı.");
+    } catch {
+      setShareMessage("Oda bağlantısını adres çubuğundan kopyalayabilirsiniz.");
+    }
+  };
+
+  // Keep the selected room in the address so it can be opened on another device.
+  React.useEffect(() => {
+    const readRoomFromUrl = () => {
+      setActiveRoomId(new URL(window.location.href).searchParams.get("room"));
+    };
+    readRoomFromUrl();
+    window.addEventListener("popstate", readRoomFromUrl);
+    return () => window.removeEventListener("popstate", readRoomFromUrl);
+  }, []);
+
+  const selectRoom = React.useCallback((roomId: string | null) => {
+    const url = new URL(window.location.href);
+    if (roomId) url.searchParams.set("room", roomId);
+    else url.searchParams.delete("room");
+    if (url.href !== window.location.href) window.history.pushState(null, "", url);
+    setActiveRoomId(roomId);
+  }, []);
 
   const handleLiveKitParticipantsChange = React.useCallback(
     (roomId: string, participants: LiveKitParticipantInfo[] | null) => {
@@ -333,7 +365,7 @@ export default function TalkOnApp() {
     }
     setSyncError(null);
     setRooms((prev) => prev.some((room) => room.id === tempId) ? prev : [newRoom, ...prev]);
-    setActiveRoomId(tempId);
+    selectRoom(tempId);
     setShowCreateModal(false);
 
     // Set user as live speaker moderator
@@ -470,7 +502,7 @@ export default function TalkOnApp() {
 
   // Leave room and return to Discovery Feed
   const handleLeaveRoom = () => {
-    setActiveRoomId(null);
+    selectRoom(null);
     setLiveKitRoster(null);
   };
 
@@ -511,6 +543,11 @@ export default function TalkOnApp() {
 
         {/* Identity Switcher & Info */}
         <div className="flex items-center gap-2 sm:gap-3">
+          {activeRoom && (
+            <button onClick={shareRoom} className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-neutral-900 border border-neutral-800 text-xs text-neutral-200">
+              <Share2 className="w-4 h-4" /> Paylaş
+            </button>
+          )}
           <button
             onClick={() => setShowGuideModal(true)}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-neutral-900 border border-neutral-800 hover:border-purple-500/50 text-xs text-neutral-300 transition-colors"
@@ -527,13 +564,18 @@ export default function TalkOnApp() {
           />
         </div>
       </header>
+      {shareMessage && (
+        <div role="status" className="px-4 py-2 text-sm text-purple-200 bg-neutral-900">
+          {shareMessage} <button className="underline" onClick={() => setShareMessage(null)}>Kapat</button>
+        </div>
+      )}
 
       {/* Main Content Area */}
       {!activeRoom ? (
         /* HOMEPAGE: DISCOVERY FEED */
         <DiscoveryFeed
           rooms={rooms}
-          onSelectRoom={(roomId) => setActiveRoomId(roomId)}
+          onSelectRoom={selectRoom}
           onOpenCreateModal={() => setShowCreateModal(true)}
           currentUser={currentUser}
         />
