@@ -43,7 +43,7 @@ export const DiscoveryFeed: React.FC<DiscoveryFeedProps> = ({
       selectedCountry === "all" || room.country === selectedCountry;
     const matchesTopic =
       selectedTopic === "Tümü" || room.topic === selectedTopic;
-    return matchesCountry && matchesTopic;
+    return room.isLive && matchesCountry && matchesTopic;
   });
 
   return (

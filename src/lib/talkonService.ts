@@ -1,6 +1,12 @@
 import { supabase, isSupabaseConfigured } from "./supabase";
 import { TalkOnComment, TalkOnInvitation, TalkOnRoom } from "@/types/talkon";
 
+export async function endRoom(roomId: string): Promise<boolean> {
+  if (!supabase) return false;
+  const { error } = await supabase.from("rooms").update({ is_live: false }).eq("id", roomId);
+  return !error;
+}
+
 export async function ensureProfile(id: string, handle: string, avatarSeed: string): Promise<boolean> {
   if (!isSupabaseConfigured || !supabase) return false;
   const { error } = await supabase.from("profiles").upsert(
@@ -18,6 +24,7 @@ export async function fetchRoomsFromDb(): Promise<TalkOnRoom[]> {
     const { data, error } = await supabase
       .from("rooms")
       .select("*")
+      .eq("is_live", true)
       .order("created_at", { ascending: false });
 
     if (error || !data) return [];

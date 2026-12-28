@@ -5,11 +5,14 @@ import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
 
 type StagePresence = { handle: string; onStage: boolean };
+export type RoomControl = { action: "mute" | "demote" | "end"; target?: string };
 
-export function useRoomStagePresence(roomId: string | null, handle: string, onStage: boolean) {
+export function useRoomStagePresence(roomId: string | null, handle: string, onStage: boolean, onControl: (control: RoomControl) => void) {
   const channelRef = useRef<RealtimeChannel | null>(null);
   const latest = useRef<StagePresence>({ handle, onStage });
   const [members, setMembers] = useState<Record<string, boolean>>({});
+  const controlRef = useRef(onControl);
+  useEffect(() => { controlRef.current = onControl; }, [onControl]);
 
   useEffect(() => {
     latest.current = { handle, onStage };
@@ -27,7 +30,9 @@ export function useRoomStagePresence(roomId: string | null, handle: string, onSt
       config: { presence: { key: crypto.randomUUID() } },
     });
     channelRef.current = channel;
-    channel.on("presence", { event: "sync" }, () => {
+    channel.on("broadcast", { event: "room-control" }, ({ payload }) => {
+      if (["mute", "demote", "end"].includes(payload?.action)) controlRef.current(payload as RoomControl);
+    }).on("presence", { event: "sync" }, () => {
       const next: Record<string, boolean> = {};
       for (const entries of Object.values(channel.presenceState<StagePresence>())) {
         for (const entry of entries) {
@@ -45,5 +50,10 @@ export function useRoomStagePresence(roomId: string | null, handle: string, onSt
     };
   }, [roomId]);
 
-  return members;
+  const sendControl = async (control: RoomControl) => {
+    const channel = channelRef.current;
+    if (!channel || channel.state !== "joined") return false;
+    return await channel.send({ type: "broadcast", event: "room-control", payload: control }) === "ok";
+  };
+  return { members, sendControl };
 }

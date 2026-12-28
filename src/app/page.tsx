@@ -15,6 +15,7 @@ import {
   persistComment, 
   persistInvitation, 
   ensureProfile,
+  endRoom,
   fetchRoomsFromDb, 
   fetchCommentsFromDb 
 } from "@/lib/talkonService";
@@ -254,7 +255,27 @@ export default function TalkOnApp() {
   const activeRoom = rooms.find((r) => r.id === activeRoomId) || null;
   const isModerator = activeRoom ? activeRoom.moderatorId === currentUser.id : false;
   const isOnStage = currentUser.speakerState === "live_speaker";
-  const roomStagePresence = useRoomStagePresence(activeRoomId, currentUser.handle, isOnStage);
+  const handleRoomEnded = React.useCallback((roomId: string) => {
+    setRooms((prev) => prev.map((room) => room.id === roomId ? { ...room, isLive: false } : room));
+    if (activeRoomId === roomId) {
+      selectRoom(null);
+      setLiveKitRoster(null);
+      setShowMicCheck(false);
+      setIdentities((prev) => prev.map((u) => ({ ...u, speakerState: "idle", isMuted: true })));
+      setSyncError("Oda moderatör tarafından sonlandırıldı.");
+    }
+  }, [activeRoomId, selectRoom]);
+  const { members: roomStagePresence, sendControl } = useRoomStagePresence(
+    activeRoomId, currentUser.handle, isOnStage, (control) => {
+      if (control.action === "end" && activeRoomId) { handleRoomEnded(activeRoomId); return; }
+      if (control.target !== currentUser.handle) return;
+      if (control.action === "mute" || control.action === "demote") {
+        setIdentities((prev) => prev.map((u) => u.id === currentUser.id
+          ? { ...u, isMuted: true, ...(control.action === "demote" ? { role: "listener" as const, speakerState: "idle" as const } : {}) }
+          : u));
+      }
+    }
+  );
 
   // Filter comments for active room
   const activeRoomComments = comments.filter((c) => c.roomId === activeRoomId);
@@ -330,6 +351,7 @@ export default function TalkOnApp() {
 
   // Real-time synchronization via Supabase
   useTalkOnRealtime(activeRoomId, {
+    onRoomEnded: handleRoomEnded,
     onNewRoom: (newRoom) => {
       setRooms((prev) => {
         if (prev.some((r) => r.id === newRoom.id)) return prev;
@@ -522,6 +544,23 @@ export default function TalkOnApp() {
     );
   };
 
+  const moderateSpeaker = async (action: "mute" | "demote", handle: string) => {
+    if (!isModerator || handle === currentUser.handle) return;
+    if (!await sendControl({ action, target: handle })) {
+      setSyncError("Moderasyon işlemi gönderilemedi. Tekrar deneyin.");
+    }
+  };
+
+  const handleEndRoom = async () => {
+    if (!isModerator || !activeRoomId || !window.confirm("Oda sonlandırılsın mı? Herkes odadan çıkarılacak.")) return;
+    if (isSupabaseConfigured && !await endRoom(activeRoomId)) {
+      setSyncError("Oda sonlandırılamadı. Tekrar deneyin.");
+      return;
+    }
+    await sendControl({ action: "end" });
+    handleRoomEnded(activeRoomId);
+  };
+
   // Leave room and return to Discovery Feed
   const handleLeaveRoom = () => {
     selectRoom(null);
@@ -620,6 +659,9 @@ export default function TalkOnApp() {
               room={activeRoom}
               speakers={speakers}
               listeners={listeners}
+              moderatorHandle={isModerator ? currentUser.handle : undefined}
+              onModerate={moderateSpeaker}
+              onEndRoom={isModerator ? handleEndRoom : undefined}
             />
 
             {/* Quick Explanation for TalkOn Philosophy */}

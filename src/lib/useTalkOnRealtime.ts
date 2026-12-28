@@ -8,6 +8,7 @@ interface RealtimeCallbacks {
   onNewComment?: (comment: TalkOnComment) => void;
   onNewInvitation?: (invitation: TalkOnInvitation) => void;
   onNewRoom?: (room: TalkOnRoom) => void;
+  onRoomEnded?: (roomId: string) => void;
 }
 
 export function useTalkOnRealtime(
@@ -66,6 +67,10 @@ export function useTalkOnRealtime(
           }
         }
       )
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "rooms" }, (payload) => {
+        const row = payload.new as { id: string; is_live: boolean };
+        if (!row.is_live) callbacksRef.current.onRoomEnded?.(row.id);
+      })
       .subscribe();
 
     if (!roomId) {

@@ -9,12 +9,18 @@ interface RoomStageProps {
   room: TalkOnRoom;
   speakers: TalkOnUser[];
   listeners: TalkOnUser[];
+  moderatorHandle?: string;
+  onModerate?: (action: "mute" | "demote", handle: string) => void;
+  onEndRoom?: () => void;
 }
 
 export const RoomStage: React.FC<RoomStageProps> = ({
   room,
   speakers,
   listeners,
+  moderatorHandle,
+  onModerate,
+  onEndRoom,
 }) => {
   return (
     <div className="flex flex-col bg-neutral-900/40 rounded-2xl border border-neutral-800 p-4 shadow-inner">
@@ -95,6 +101,12 @@ export const RoomStage: React.FC<RoomStageProps> = ({
                   >
                     {isMod ? "Moderatör" : "Konuşmacı"}
                   </span>
+                  {onModerate && moderatorHandle !== speaker.handle && !isMod && (
+                    <div className="mt-2 flex flex-col gap-1 text-[11px]">
+                      <button onClick={() => onModerate("mute", speaker.handle)} className="text-amber-300">Sessize al</button>
+                      <button onClick={() => onModerate("demote", speaker.handle)} className="text-rose-300">Dinleyiciye indir</button>
+                    </div>
+                  )}
                 </div>
               </div>
             );
@@ -127,6 +139,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
           )}
         </div>
       </div>
+      {onEndRoom && <button onClick={onEndRoom} className="mt-4 self-start rounded-lg bg-rose-950 px-3 py-2 text-xs text-rose-200">Odayı sonlandır</button>}
     </div>
   );
 };
