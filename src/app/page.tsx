@@ -263,8 +263,17 @@ export default function TalkOnApp() {
   // Seeded identities remain the simulation fallback.
   const connectedRoomParticipants =
     liveKitRoster?.roomId === activeRoomId ? liveKitRoster.participants : null;
-  const roomIdentities: TalkOnUser[] = connectedRoomParticipants
-    ? connectedRoomParticipants.map((participant): TalkOnUser => {
+  const uniqueParticipants = connectedRoomParticipants
+    ? Array.from(connectedRoomParticipants.reduce((byName, participant) => {
+        const previous = byName.get(participant.displayName);
+        if (!previous || (previous.isMuted && !participant.isMuted)) {
+          byName.set(participant.displayName, participant);
+        }
+        return byName;
+      }, new Map<string, LiveKitParticipantInfo>()).values())
+    : null;
+  const roomIdentities: TalkOnUser[] = uniqueParticipants
+    ? uniqueParticipants.map((participant): TalkOnUser => {
         const knownIdentity = identities.find(
           (identity) => identity.handle === participant.displayName
         );

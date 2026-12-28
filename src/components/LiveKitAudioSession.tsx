@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import {
   LiveKitRoom,
   RoomAudioRenderer,
+  StartAudio,
   useLocalParticipant,
   useSpeakingParticipants,
   useParticipants,
@@ -128,7 +129,10 @@ function AudioTrackController({
     );
   }, [onParticipantsChange, participants, roomId, speakingParticipants, localParticipant, isOnStage, stageStates]);
 
-  return <RoomAudioRenderer />;
+  return <>
+    <RoomAudioRenderer />
+    <StartAudio label="Sesi aç" className="rounded-lg bg-purple-600 px-3 py-1 text-white" />
+  </>;
 }
 
 export const LiveKitAudioSession: React.FC<LiveKitAudioSessionProps> = ({
@@ -210,7 +214,7 @@ export const LiveKitAudioSession: React.FC<LiveKitAudioSessionProps> = ({
       token={token}
       serverUrl={livekitUrl}
       connect={true}
-      audio={true}
+      audio={false}
       video={false}
       className="flex items-center justify-between text-[11px] px-3 py-1.5 bg-emerald-950/30 border border-emerald-900/50 rounded-xl text-emerald-300"
     >
